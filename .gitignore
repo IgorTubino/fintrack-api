@@ -1,0 +1,32 @@
+# Chaves criptograficas
+.fintrack/
+*.pem
+*.key
+*.p12
+*.jks
+
+# Variaveis de ambiente
+.env
+.env.*
+!.env.example
+
+# Arquivos de compilacao
+**/target/
+*.class
+
+# Configuracoes de IDE
+.vscode/
+.idea/
+*.iml
+
+# Logs
+*.log
+
+# Arquivos do sistema operacional
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Arquivos temporarios
+*.tmp
+*.bak

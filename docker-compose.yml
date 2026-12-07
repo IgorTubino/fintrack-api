@@ -1,0 +1,143 @@
+services:
+  postgres-transacoes:
+    image: postgres:16
+    container_name: fintrack-transacoes-db
+    environment:
+      POSTGRES_DB: transacoes_db
+      POSTGRES_USER: fintrack
+      POSTGRES_PASSWORD: fintrack123
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - transacoes_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fintrack -d transacoes_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-metas:
+    image: postgres:16
+    container_name: fintrack-metas-db
+    environment:
+      POSTGRES_DB: metas_db
+      POSTGRES_USER: fintrack
+      POSTGRES_PASSWORD: fintrack123
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - metas_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fintrack -d metas_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: fintrack-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: fintrack
+      RABBITMQ_DEFAULT_PASS: fintrack123
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ms-transacoes:
+    image: fintrack-api-ms-transacoes:latest
+    build:
+      context: ./ms-transacoes
+      dockerfile: Dockerfile
+    container_name: fintrack-ms-transacoes
+    environment:
+      DB_URL: jdbc:postgresql://postgres-transacoes:5432/transacoes_db
+      RABBITMQ_HOST: rabbitmq
+      JWT_PUBLIC_KEY_LOCATION: file:/keys/publicKey.pem
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - type: bind
+        source: ${FINTRACK_KEYS_DIR:-./.fintrack/keys}/publicKey.pem
+        target: /keys/publicKey.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      postgres-transacoes:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  ms-metas:
+    build:
+      context: ./ms-metas
+      dockerfile: Dockerfile
+    container_name: fintrack-ms-metas
+    environment:
+      DB_URL: jdbc:postgresql://postgres-metas:5432/metas_db
+      RABBITMQ_HOST: rabbitmq
+      TRANSACOES_API_URL: http://ms-transacoes:8081
+      JWT_PUBLIC_KEY_LOCATION: file:/keys/publicKey.pem
+    ports:
+      - "127.0.0.1:8082:8082"
+    volumes:
+      - type: bind
+        source: ${FINTRACK_KEYS_DIR:-./.fintrack/keys}/publicKey.pem
+        target: /keys/publicKey.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      postgres-metas:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+  keygen:
+    image: alpine:3.22
+    profiles:
+      - tools
+    environment:
+      HOST_UID: ${HOST_UID:-}
+      HOST_GID: ${HOST_GID:-}
+    volumes:
+      - type: bind
+        source: ${FINTRACK_KEYS_DIR:-./.fintrack/keys}
+        target: /keys
+      - type: bind
+        source: ./scripts/gerar-chaves.sh
+        target: /scripts/gerar-chaves.sh
+        read_only: true
+    entrypoint: ["/bin/sh", "/scripts/gerar-chaves.sh"]
+  token:
+    image: fintrack-api-ms-transacoes:latest
+    profiles:
+      - tools
+    user: "0:0"
+    network_mode: none
+    environment:
+      JWT_PRIVATE_KEY_PATH: /keys/privateKey.pem
+    volumes:
+      - type: bind
+        source: ${FINTRACK_KEYS_DIR:-./.fintrack/keys}/privateKey.pem
+        target: /keys/privateKey.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint:
+      - java
+      - -cp
+      - "/app/app/*:/app/lib/main/*:/app/lib/boot/*"
+      - br.edu.fintrack.security.GeradorToken
+    command:
+      - usuario-01
+volumes:
+  transacoes_data:
+  metas_data:
+  rabbitmq_data:
